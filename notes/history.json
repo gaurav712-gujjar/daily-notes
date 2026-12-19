@@ -305,6 +305,7 @@
     "Async Await in Python",
     "Target Encoding for Categorical Variables",
     "In-context Learning",
-    "Weakref Finalizer"
+    "Weakref Finalizer",
+    "Stratified Group K-Fold"
   ]
 }
