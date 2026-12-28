@@ -312,6 +312,7 @@
     "Prototypical Networks",
     "Zero-shot Classification with CLIP",
     "Lookahead Optimizer",
-    "Vision Transformer"
+    "Vision Transformer",
+    "Platt Scaling"
   ]
 }
