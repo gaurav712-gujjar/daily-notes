@@ -313,6 +313,7 @@
     "Zero-shot Classification with CLIP",
     "Lookahead Optimizer",
     "Vision Transformer",
-    "Platt Scaling"
+    "Platt Scaling",
+    "World Model Learning"
   ]
 }
