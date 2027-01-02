@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import json
+import time
 import random
 import datetime
 import requests
@@ -32,7 +33,10 @@ if not GROQ_API_KEY:
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
-MAX_RETRIES = 3
+MAX_RETRIES = 3        # attempts to get a non-duplicate subtopic
+MAX_API_ATTEMPTS = 5   # attempts when Groq returns 429
+MAX_WAIT_SECONDS = 120
+PROMPT_HISTORY_LIMIT = 100
 
 
 def load_history() -> dict:
@@ -49,7 +53,8 @@ def save_history(history: dict) -> None:
 
 
 def build_prompt(topic: str, used_subtopics: list) -> str:
-    avoid_list = "\n".join(f"- {s}" for s in used_subtopics) or "None yet"
+    recent = used_subtopics[-PROMPT_HISTORY_LIMIT:]
+    avoid_list = "\n".join(f"- {s}" for s in recent) or "None yet"
     return f"""You are writing a short daily study note for a learner.
 
 Topic category: {topic}
@@ -75,15 +80,40 @@ def call_groq(prompt: str) -> str:
         "Authorization": f"Bearer {GROQ_API_KEY}",
         "Content-Type": "application/json",
     }
+
     payload = {
         "model": GROQ_MODEL,
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0.9,
-        "max_tokens": 700,
+        "max_tokens": 1000,
     }
-    resp = requests.post(GROQ_URL, headers=headers, json=payload, timeout=60)
+    if "gpt-oss" in GROQ_MODEL:
+        payload["reasoning_effort"] = "low"
+
+    print("Model:", GROQ_MODEL)
+
+    for attempt in range(MAX_API_ATTEMPTS):
+        resp = requests.post(GROQ_URL, headers=headers, json=payload, timeout=60)
+        print("Status Code:", resp.status_code)
+
+        if resp.status_code != 429 or attempt == MAX_API_ATTEMPTS - 1:
+            break
+
+        wait = float(resp.headers.get("retry-after", 2 ** attempt * 5))
+        if wait > MAX_WAIT_SECONDS:  # long or daily limit, don't hang the job
+            break
+
+        print(f"429: {resp.text}\nRetrying in {wait}s")
+        time.sleep(wait)
+
+    if not resp.ok:
+        print("Response:", resp.text)
     resp.raise_for_status()
-    return resp.json()["choices"][0]["message"]["content"]
+
+    content = resp.json()["choices"][0]["message"]["content"]
+    if not content or not content.strip():
+        raise RuntimeError(f"Groq returned an empty note: {resp.text}")
+    return content
 
 
 def extract_subtopic(content: str):
@@ -104,6 +134,7 @@ def main():
 
     history = load_history()
     used_subtopics = history.get("used_subtopics", [])
+    used_lower = {s.lower() for s in used_subtopics}
 
     topic = random.choice(TOPICS)
     prompt = build_prompt(topic, used_subtopics)
@@ -112,13 +143,13 @@ def main():
     for _ in range(MAX_RETRIES):
         content = call_groq(prompt)
         body, subtopic = extract_subtopic(content)
-        if subtopic.lower() not in {s.lower() for s in used_subtopics}:
+        if subtopic.lower() not in used_lower:
             break
     else:
         # Fallback: make it unique by tagging with a timestamp
-        subtopic = f"{subtopic} - {datetime.datetime.utcnow().strftime('%H%M')}"
+        subtopic = f"{subtopic} - {datetime.datetime.now(datetime.timezone.utc):%H%M}"
 
-    now = datetime.datetime.utcnow()
+    now = datetime.datetime.now(datetime.timezone.utc)
     date_str = now.strftime("%Y-%m-%d")
     topic_slug = slugify(topic)
     subtopic_slug = slugify(subtopic)
