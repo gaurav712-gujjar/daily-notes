@@ -314,6 +314,7 @@
     "Lookahead Optimizer",
     "Vision Transformer",
     "Platt Scaling",
-    "World Model Learning"
+    "World Model Learning",
+    "ReAct Prompting for Agentic LLMs"
   ]
 }
